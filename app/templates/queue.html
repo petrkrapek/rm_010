@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Moje fronta{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Moje fronta</h1><p>Čekající scénáře otevřených verzí ve vašich skupinách.</p></div><a class="button" href="/scenarios/new">Přidat scénář do skupiny</a></div>
+{% for group_name, items in waiting|groupby('scope.group_name') %}
+<section class="card"><h2>{{ group_name }}</h2><div class="table-wrap"><table><thead><tr><th>Verze</th><th>Scénář</th><th>Kontrola</th><th>Termín</th><th></th></tr></thead><tbody>
+{% for state in items %}<tr class="{{ 'overdue-row' if state.overdue }}"><td>{{ state.scope.version_number }}</td><td><a href="/scopes/{{ state.scope.id }}">{{ state.scope.scenario_name }}</a></td><td>{{ 'Dvojí slepá' if state.scope.double_control else 'Jednoduchá' }}</td><td>{{ state.scope.deadline|datetime }}{% if state.overdue %}<small class="overdue-text">Po termínu</small>{% endif %}</td><td><a class="button small" href="/scopes/{{ state.scope.id }}">Otevřít test</a></td></tr>{% endfor %}
+</tbody></table></div></section>
+{% else %}<section class="card"><h2>Žádné čekající testy</h2><p>Ve frontě aktuálně nemáte žádný scénář.</p></section>{% endfor %}
+<section class="card"><h2>Potvrzené výsledky v otevřených verzích</h2><p>Úpravy potvrzených výsledků jsou dostupné pouze uživatelům výslovně pověřeným administrátorem.</p>
+<div class="table-wrap"><table><thead><tr><th>Skupina</th><th>Verze</th><th>Scénář</th><th>Stav</th><th></th></tr></thead><tbody>{% for state in confirmed %}<tr><td>{{ state.scope.group_name }}</td><td>{{ state.scope.version_number }}</td><td>{{ state.scope.scenario_name }}</td><td>{{ state.status_label }}</td><td><a href="/scopes/{{ state.scope.id }}">Detail</a></td></tr>{% else %}<tr><td colspan="5">Žádné potvrzené výsledky.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

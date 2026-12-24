@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block title %}Správa{% endblock %}
+{% block content %}{% include 'admin/nav.html' %}<h1>Správa Release Manageru</h1>
+<div class="grid cards"><a class="card metric" href="/admin/users"><strong>{{ counts.users }}</strong><span>uživatelských účtů</span></a><a class="card metric" href="/admin/groups"><strong>{{ counts.groups }}</strong><span>aktivních skupin</span></a><a class="card metric" href="/admin/scenarios"><strong>{{ counts.scenarios }}</strong><span>aktivních scénářů</span></a><a class="card metric" href="/admin/versions"><strong>{{ counts.versions }}</strong><span>otevřených verzí</span></a></div>
+<section class="card"><h2>Proces</h2><ol><li>Založte uživatele a matici hlavních testerů a zástupů.</li><li>Vytvořte skupiny a scénáře, potom hlavní verzi.</li><li>U blokrů založte přírůstkovou verzi s předvyplněným rozsahem.</li><li>Exportujte PDF a po ústním schválení zapište schvalovatele a označte verzi za nasazenou.</li></ol></section>
+{% endblock %}
