@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Release Manager{% endblock %} · RM</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">Release Manager <span>NIS Chameleon</span></a>
+  {% if user %}
+  <nav aria-label="Hlavní navigace">
+    <a href="/dashboard">Dashboard</a>
+    {% if 'tester' in user.roles %}<a href="/queue">Moje fronta</a>{% endif %}
+    {% if 'admin' in user.roles or 'viewer' in user.roles %}<a href="/reports">Reporty</a>{% endif %}
+    {% if 'admin' in user.roles %}<a href="/admin">Správa</a>{% endif %}
+    <a href="/account/password">Heslo</a>
+    <form method="post" action="/logout" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="link-button" type="submit">Odhlásit ({{ user.display_name }})</button>
+    </form>
+  </nav>
+  {% endif %}
+</header>
+<main class="container">
+  {% for flash in flashes %}<div class="alert {{ flash.category }}" role="status">{{ flash.message }}</div>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="footer">Interní aplikace · Testovací data nesmí obsahovat údaje skutečných pacientů.</footer>
+</body>
+</html>

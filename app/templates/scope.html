@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}{{ state.scope.scenario_name }}{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">{{ state.scope.group_name }} · verze {{ state.scope.version_number }}</p><h1>{{ state.scope.scenario_name }}</h1></div><span class="badge result-{{ state.status }}">{{ state.status_label }}</span></div>
+<section class="card">
+  <dl class="metadata"><div><dt>Termín</dt><dd class="{{ 'overdue-text' if state.overdue }}">{{ state.scope.deadline|datetime }}</dd></div><div><dt>Stav verze</dt><dd>{{ VERSION_STATUS_LABELS[state.scope.version_status] }}</dd></div><div><dt>Kontrola</dt><dd>{{ 'Dvojí slepá' if state.scope.double_control else 'Jednoduchá' }}</dd></div><div><dt>Blokr</dt><dd>{% if state.completed and state.blocker %}<strong class="failed-text">Ano</strong>{% else %}Ne / zatím neurčeno{% endif %}</dd></div></dl>
+  {% if state.overdue %}<div class="alert warning">Scénář nebyl proveden do dvou dnů od založení verze.</div>{% endif %}
+  {% if state.locked %}<div class="alert">Verze je uzamčená. Výsledky ani rozsah již nelze měnit.</div>{% endif %}
+  <h2>Popis</h2><p class="preline">{{ state.scope.description or 'Bez popisu' }}</p><h2>Kroky</h2><p class="preline">{{ state.scope.steps }}</p><h2>Očekávaný výsledek</h2><p class="preline">{{ state.scope.expected_result }}</p>
+</section>
+{% if state.scope.double_control and not state.both %}<div class="alert warning"><strong>Dvojí slepá kontrola:</strong> výsledek a poznámka první osoby zůstávají druhé osobě skryté, a to i na dashboardu, dokud test nepotvrdí oba.</div>{% endif %}
+<section class="card"><h2>Provedené testy</h2>
+{% for item in visible %}
+<article class="result-card"><div class="version-title"><h3>{{ SLOT_LABELS[item.slot] }} · {{ item.tester_name }}</h3><span class="badge result-{{ item.result }}">{{ RESULT_LABELS[item.result] }}</span></div>
+<p><strong>Potvrzeno:</strong> {{ item.result_created_at|datetime }}{% if item.result_updated_at != item.result_created_at %} · <strong>změněno:</strong> {{ item.result_updated_at|datetime }}{% endif %}</p>
+{% if item.is_blocker %}<p class="failed-text"><strong>Tester označil chybu jako blokr.</strong></p>{% endif %}
+<h4>Poznámka</h4><p class="preline">{{ item.note or 'Bez poznámky' }}</p>
+{% if item.helpdesk_url %}<p><strong>Helpdesk:</strong> <a href="{{ item.helpdesk_url }}" rel="noopener noreferrer">{{ item.helpdesk_url }}</a></p>{% endif %}
+{% set item_attachments = attachments|selectattr('assignment_id', 'equalto', item.id)|list %}{% if item_attachments %}<h4>Přílohy</h4><ul>{% for file in item_attachments %}<li><a href="/attachments/{{ file.id }}">{{ file.original_name }}</a> ({{ file.size_bytes }} B)</li>{% endfor %}</ul>{% endif %}
+{% if can_edit and not state.locked %}<details class="edit-box"><summary>Změnit potvrzený výsledek</summary><form method="post" action="/scopes/{{ state.scope.id }}/result" enctype="multipart/form-data" class="stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="assignment_id" value="{{ item.id }}">
+<label>Výsledek<select name="result">{% for value, label in RESULT_LABELS.items() if value in ['success', 'failed', 'untestable'] %}<option value="{{ value }}" {{ 'selected' if item.result == value }}>{{ label }}</option>{% endfor %}</select></label>
+<label>Poznámka<textarea name="note" rows="3">{{ item.note }}</textarea></label><label>Odkaz na HD<input type="url" name="helpdesk_url" value="{{ item.helpdesk_url }}"></label>
+<label class="checkbox"><input type="checkbox" name="is_blocker" value="1" {{ 'checked' if item.is_blocker }}> Chyba blokuje nasazení</label><label>Nové snímky obrazovky<input type="file" name="attachments" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>
+<button type="submit">Uložit změnu do historie</button></form></details>{% endif %}
+</article>{% else %}<p>Zatím nejsou zobrazeny žádné výsledky.</p>{% endfor %}
+</section>
+{% if slot and not state.locked %}
+<section class="card"><h2>Potvrdit scénář jako celek</h2><p>Aplikace automaticky uloží vaše jméno a čas. Jedním potvrzením schvalujete výsledek celého scénáře, ne jednotlivých kroků.</p><div class="alert">Používejte pouze testovací databázi. Poznámky a snímky nesmí obsahovat údaje skutečných pacientů.</div>
+<form method="post" action="/scopes/{{ state.scope.id }}/result" enctype="multipart/form-data" class="stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="slot" value="{{ slot }}">
+<label>Výsledek<select name="result" required><option value="success">Úspěšný</option><option value="failed">Neúspěšný</option><option value="untestable">Nelze otestovat</option></select></label>
+<label>Poznámka (nepovinná)<textarea name="note" rows="4" maxlength="10000"></textarea></label><label>Odkaz na požadavek v helpdesku (povinný u neúspěšného testu)<input type="url" name="helpdesk_url" placeholder="https://helpdesk/..."></label>
+<label class="checkbox"><input type="checkbox" name="is_blocker" value="1"> Chyba blokuje nasazení (rozhodnutí testera)</label><label>Snímky obrazovky (nejvýše 5 obrázků)<input type="file" name="attachments" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>
+<button type="submit">Potvrdit výsledek</button></form></section>
+{% endif %}
+{% if state.status == 'conflict' %}
+<section class="card"><h2>Rozpor dvojí kontroly</h2><p>Výsledky se liší. Test není uzavřený, dokud určená osoba nezaznamená rozhodnutí.</p>
+{% if user.id == decider and not state.locked %}<form method="post" action="/scopes/{{ state.scope.id }}/resolution" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Rozhodnutí<select name="final_result" required>{% for item in state.assignments if item.slot in ['primary', 'secondary'] %}<option value="{{ item.result }}">{{ SLOT_LABELS[item.slot] }}: {{ RESULT_LABELS[item.result] }}</option>{% endfor %}</select></label>
+<label>Poznámka k rozhodnutí<textarea name="final_note" rows="3" maxlength="10000"></textarea></label><label class="checkbox"><input type="checkbox" name="final_is_blocker" value="1"> Výsledná chyba je blokr</label><button type="submit">Zaznamenat rozhodnutí</button></form>
+{% else %}<p>Rozhodnutí může zapsat pouze hlavní tester; pokud byl ad hoc nahrazen, rozhoduje oficiálně nastavený zástup.</p>{% endif %}
+</section>{% endif %}
+{% if state.resolutions %}<section class="card"><h2>Historie rozhodnutí rozporů</h2>{% for resolution in state.resolutions %}<article class="result-card"><h3>{{ RESULT_LABELS[resolution.final_result] }} · {{ resolution.decider_name }}</h3><p>{{ resolution.decided_at|datetime }} · {{ 'platné' if resolution.active else 'zneplatněné pozdější změnou výsledku' }}</p><p class="preline">{{ resolution.final_note or 'Bez poznámky' }}</p><p>Blokr: {{ 'ano' if resolution.final_is_blocker else 'ne' }} · původní výsledky: {{ RESULT_LABELS[resolution.primary_result] }} / {{ RESULT_LABELS[resolution.secondary_result] }}</p></article>{% endfor %}</section>{% endif %}
+{% if 'admin' in user.roles %}
+<section class="card"><h2>Administrátorské akce</h2><p><a href="/admin/versions/{{ state.scope.version_id }}">Spravovat verzi {{ state.scope.version_number }}</a></p>
+{% if not state.scope.double_control and not state.locked %}<form method="post" action="/admin/scopes/{{ state.scope.id }}/double"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Aktivovat dvojí slepou kontrolu</button></form>{% endif %}
+{% if state.scope.double_control and not state.locked %}<h3>Ad hoc delegace</h3>{% for item in state.assignments if not item.result %}<form method="post" action="/admin/scopes/{{ state.scope.id }}/delegate" class="form-row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="slot" value="{{ item.slot }}"><label>{{ SLOT_LABELS[item.slot] }}<select name="user_id">{% for tester in testers %}<option value="{{ tester.id }}" {{ 'selected' if item.tester_id == tester.id }}>{{ tester.display_name }} ({{ tester.username }})</option>{% endfor %}</select></label><button type="submit">Delegovat</button></form>{% endfor %}{% endif %}
+{% if not state.locked %}<form method="post" action="/admin/scopes/{{ state.scope.id }}/blocker" class="form-row"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Překvalifikace blokru<select name="value"><option value="inherit" {{ 'selected' if state.scope.blocker_override is none }}>Podle výsledku</option><option value="1" {{ 'selected' if state.scope.blocker_override == 1 }}>Je blokr</option><option value="0" {{ 'selected' if state.scope.blocker_override == 0 }}>Není blokr</option></select></label><button type="submit">Uložit klasifikaci</button></form>{% endif %}
+{% if blocker_history %}<h3>Historie klasifikace blokrů</h3><ul>{% for item in blocker_history %}<li>{{ item.changed_at|datetime }} · {{ item.changed_by_name }} · {{ item.old_value }} → {{ item.new_value }}</li>{% endfor %}</ul>{% endif %}
+</section>{% endif %}
+{% if history %}<section class="card"><h2>Historie změn potvrzených výsledků</h2>{% for item in history %}<article class="result-card"><h3>{{ item.changed_at|datetime }} · {{ item.changed_by_name }}</h3><p>Výsledek: {{ RESULT_LABELS[item.old_result] }} → {{ RESULT_LABELS[item.new_result] }} · Blokr: {{ item.old_is_blocker }} → {{ item.new_is_blocker }}</p><div class="grid two"><div><h4>Původní poznámka</h4><p class="preline">{{ item.old_note or '—' }}</p><p>{{ item.old_helpdesk_url }}</p></div><div><h4>Nová poznámka</h4><p class="preline">{{ item.new_note or '—' }}</p><p>{{ item.new_helpdesk_url }}</p></div></div></article>{% endfor %}</section>{% endif %}
+{% endblock %}

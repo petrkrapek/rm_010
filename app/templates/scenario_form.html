@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Nový scénář{% endblock %}
+{% block content %}
+<section class="card narrow"><h1>Přidat testovací scénář</h1><p>Scénář přidaný během testování vstoupí do všech otevřených hlavních verzí. Do přírůstkových verzí jej administrátor zařadí ručně.</p>
+<form method="post" action="/scenarios/new" class="stack">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Skupina<select name="group_id" required>{% for group in groups %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}</select></label>
+<label>Název<input name="name" maxlength="200" required></label>
+<label>Popis<textarea name="description" rows="3"></textarea></label>
+<label>Kroky<textarea name="steps" rows="7" required></textarea></label>
+<label>Očekávaný výsledek<textarea name="expected_result" rows="4" required></textarea></label>
+<button type="submit">Přidat scénář</button><a href="/queue">Zrušit</a>
+</form></section>
+{% endblock %}

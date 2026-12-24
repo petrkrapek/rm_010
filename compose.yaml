@@ -1,0 +1,34 @@
+services:
+  rm:
+    build: .
+    restart: unless-stopped
+    environment:
+      RM_SECRET_KEY: ${RM_SECRET_KEY:?Set RM_SECRET_KEY in .env}
+      RM_ADMIN_USERNAME: ${RM_ADMIN_USERNAME:-admin}
+      RM_ADMIN_PASSWORD: ${RM_ADMIN_PASSWORD:-}
+      RM_ADMIN_DISPLAY_NAME: ${RM_ADMIN_DISPLAY_NAME:-Administrátor}
+      RM_DATABASE_PATH: /data/rm.db
+      RM_ATTACHMENT_DIR: /data/attachments
+      RM_SECURE_COOKIES: ${RM_SECURE_COOKIES:-false}
+      RM_SESSION_HOURS: ${RM_SESSION_HOURS:-8}
+      RM_MAX_UPLOAD_BYTES: ${RM_MAX_UPLOAD_BYTES:-5242880}
+    volumes:
+      - rm_data:/data
+    expose:
+      - "8000"
+    networks:
+      - rm_internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  rm_internal:
+    name: rm_internal
+
+volumes:
+  rm_data:
