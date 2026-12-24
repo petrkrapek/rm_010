@@ -2,12 +2,14 @@ import secrets
 
 from pwdlib import PasswordHash
 
+from .errors import BusinessError
+
 password_hash = PasswordHash.recommended()
 
 
 def hash_password(password: str) -> str:
     if len(password) < 12:
-        raise ValueError("Heslo musí mít nejméně 12 znaků.")
+        raise BusinessError("Heslo je příliš krátké. Zadejte nejméně 12 znaků.")
     return password_hash.hash(password)
 
 

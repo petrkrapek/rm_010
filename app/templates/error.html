@@ -1,9 +1,10 @@
 {% extends 'base.html' %}
-{% block title %}{{ status }}{% endblock %}
+{% block title %}{{ title }}{% endblock %}
 {% block content %}
-<section class="card narrow">
-  <h1>{{ status }}</h1>
-  <p>{{ message }}</p>
-  <p><a href="/dashboard">Zpět na dashboard</a></p>
-</section>
+<div class="narrow">
+  <h1>{{ title }}</h1>
+  <p class="lead">{{ message }}</p>
+  <p class="muted">Kód chyby {{ status }}</p>
+  <p>{% if user %}<a class="button" href="/dashboard">Přejít na přehled</a>{% else %}<a class="button" href="/login">Přejít na přihlášení</a>{% endif %}</p>
+</div>
 {% endblock %}

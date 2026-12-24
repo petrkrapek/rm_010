@@ -7,6 +7,7 @@ from fastapi.templating import Jinja2Templates
 
 from .security import new_csrf_token
 from .services import RESULT_LABELS, ROLE_LABELS, SLOT_LABELS, VERSION_STATUS_LABELS
+from .wording import counted, file_size
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
 
@@ -25,11 +26,13 @@ def format_date(value: str | None) -> str:
 
 templates.env.filters["datetime"] = format_datetime
 templates.env.filters["date"] = format_date
+templates.env.filters["filesize"] = file_size
 templates.env.globals.update(
     RESULT_LABELS=RESULT_LABELS,
     ROLE_LABELS=ROLE_LABELS,
     SLOT_LABELS=SLOT_LABELS,
     VERSION_STATUS_LABELS=VERSION_STATUS_LABELS,
+    counted=counted,
 )
 
 

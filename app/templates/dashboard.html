@@ -1,38 +1,48 @@
 {% extends 'base.html' %}
-{% block title %}Dashboard{% endblock %}
+{% block title %}{{ 'Verze ' ~ main.number if main else 'Přehled' }}{% endblock %}
+{% block banner %}{% if main %}
+<section class="verdict verdict-{{ overview.tone }}" aria-labelledby="verdict-title">
+  <div class="verdict-inner">
+    <p class="verdict-lot"><span class="visually-hidden">Hlavní verze </span>{{ ui.lot(main.number, 'xl') }}</p>
+    <div class="verdict-body">
+      <h1 id="verdict-title">{{ overview.headline }}</h1>
+      {% if overview.blockers %}<ul class="verdict-list">{% for state in overview.blockers %}<li>{% if scope_access[state.scope.id] %}<a href="/scopes/{{ state.scope.id }}">{{ state.scope.scenario_name }}</a>{% else %}<strong>{{ state.scope.scenario_name }}</strong>{% endif %} ({{ state.scope.group_name }}, verze {{ state.scope.version_number }})</li>{% endfor %}</ul>{% endif %}
+      {% if overview.facts %}<p>{{ overview.facts }}</p>{% endif %}
+      {% if main.status == 'deployed' %}<p>Schválil(a) {{ main.approver_name }} dne {{ main.approval_date|date }}.</p>{% elif main.status == 'open' %}<p>Termín testů hlavní verze je {{ main.deadline|datetime }}.</p>{% endif %}
+      <div class="button-row">
+        {% if 'admin' in user.roles or 'viewer' in user.roles %}<a class="button" href="/versions/{{ main.id }}/report.pdf">Stáhnout PDF report</a>{% endif %}
+        {% if 'admin' in user.roles %}<a class="button button-secondary" href="/admin/versions/{{ main.id }}">Spravovat verzi</a>{% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}{% endblock %}
 {% block content %}
-<div class="page-heading">
-  <div><h1>Dashboard aktuální verze</h1><p>Souhrn hlavní verze a všech jejích přírůstkových verzí.</p></div>
-  {% if main %}<div class="actions">
-    {% if 'admin' in user.roles or 'viewer' in user.roles %}<a class="button" href="/versions/{{ main.id }}/report.pdf">Export PDF</a>{% endif %}
-    {% if 'admin' in user.roles %}<a class="button secondary" href="/admin/versions/{{ main.id }}">Spravovat verzi</a>{% endif %}
-  </div>{% endif %}
-</div>
 {% if not main %}
-<section class="card"><h2>Zatím nebyla založena žádná hlavní verze</h2>{% if 'admin' in user.roles %}<p><a href="/admin/versions">Založit první verzi</a></p>{% endif %}</section>
+<div class="narrow empty">
+  <h1>Zatím není co testovat</h1>
+  <p class="lead">Přehled se zobrazí, jakmile administrátor založí první hlavní verzi.</p>
+  {% if 'admin' in user.roles %}<p><a class="button" href="/admin/versions">Založit hlavní verzi</a></p>{% endif %}
+</div>
 {% else %}
-<section class="card">
-  <div class="version-title"><h2>Hlavní verze {{ main.number }}</h2><span class="badge status-{{ main.status }}">{{ VERSION_STATUS_LABELS[main.status] }}</span></div>
-  <dl class="metadata"><div><dt>Založena</dt><dd>{{ main.created_at|datetime }}</dd></div><div><dt>Termín testů</dt><dd>{{ main.deadline|datetime }}</dd></div>{% if main.status == 'deployed' %}<div><dt>Schvalovatel</dt><dd>{{ main.approver_name }}</dd></div><div><dt>Datum schválení</dt><dd>{{ main.approval_date|date }}</dd></div>{% endif %}</dl>
-</section>
-<section class="card">
-  <h2>Souhrn po skupinách</h2>
-  <div class="table-wrap"><table><thead><tr><th>Skupina</th><th>Úspěšné</th><th>Neúspěšné</th><th>Nelze otestovat</th><th>Neprovedené</th><th>Rozpory</th><th>Po termínu</th><th>Celkem</th></tr></thead><tbody>
-  {% for group_name, counts in summary.items() %}<tr><th>{{ group_name }}</th><td class="num success-text">{{ counts.success }}</td><td class="num failed-text">{{ counts.failed }}</td><td class="num">{{ counts.untestable }}</td><td class="num">{{ counts.pending }}</td><td class="num">{{ counts.conflict }}</td><td class="num overdue-text">{{ counts.overdue }}</td><td class="num">{{ counts.total }}</td></tr>{% else %}<tr><td colspan="8">Verze nemá žádné scénáře.</td></tr>{% endfor %}
-  </tbody></table></div>
-</section>
-{% for item in versions %}
-<section class="card">
-  <div class="version-title"><h2>{% if item.version.kind == 'incremental' %}Přírůstková{% else %}Hlavní{% endif %} verze {{ item.version.number }}</h2><span class="badge status-{{ item.version.status }}">{{ VERSION_STATUS_LABELS[item.version.status] }}</span></div>
-  <p>Termín: <strong>{{ item.version.deadline|datetime }}</strong>{% if item.version.kind == 'incremental' %} · navazuje na {{ main.number }}{% endif %}</p>
-  <div class="table-wrap"><table><thead><tr><th>Skupina</th><th>Scénář</th><th>Stav</th><th>Blokr</th><th>Termín</th><th></th></tr></thead><tbody>
-  {% for state in item.states %}<tr class="{{ 'overdue-row' if state.overdue }}">
-    <td>{{ state.scope.group_name }}</td><td>{% if scope_access[state.scope.id] %}<a href="/scopes/{{ state.scope.id }}">{{ state.scope.scenario_name }}</a>{% else %}{{ state.scope.scenario_name }}{% endif %}{% if state.scope.scenario_archived_at %}<span class="badge">Archivovaný</span>{% endif %}</td>
-    <td><span class="badge result-{{ state.status }}">{{ state.status_label }}</span>{% if state.scope.double_control and not state.both %}<small>Čeká na obě nezávislá provedení</small>{% endif %}{% if state.overdue %}<small class="overdue-text">Neprovedeno do dvou dnů</small>{% endif %}</td>
-    <td>{% if state.completed and state.blocker %}<strong class="failed-text">Blokr</strong>{% else %}—{% endif %}</td><td>{{ state.scope.deadline|datetime }}</td><td>{% if scope_access[state.scope.id] %}<a href="/scopes/{{ state.scope.id }}">Detail</a>{% else %}—{% endif %}</td>
-  </tr>{% else %}<tr><td colspan="6">Bez scénářů.</td></tr>{% endfor %}
-  </tbody></table></div>
-</section>
-{% endfor %}
+<h2>Výsledky podle scénářů a verzí</h2>
+{% if overview.groups %}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Výsledky podle scénářů a verzí">
+<table class="matrix">
+  <thead><tr><th scope="col">Scénář</th>
+  {% for item in versions %}<th scope="col">{{ ui.lot(item.version.number, 'm') }}<span class="matrix-kind">{{ 'Hlavní' if item.version.kind == 'main' else 'Přírůstková' }}, {{ VERSION_STATUS_LABELS[item.version.status]|lower }}</span><span class="matrix-kind">do {{ item.version.deadline|datetime }}</span></th>{% endfor %}</tr></thead>
+  {% for group in overview.groups %}
+  <tbody>
+    <tr class="matrix-group"><th scope="rowgroup" colspan="{{ versions|length + 1 }}"><span class="matrix-group-label"><strong>{{ group.name }}</strong> <span>{{ group.counts }}</span></span></th></tr>
+    {% for row in group.rows %}
+    <tr><th scope="row">{{ row.name }}{% if row.double_control %}<small>Dvojí slepá kontrola</small>{% endif %}{% if row.archived %}<small>Archivovaný scénář</small>{% endif %}</th>
+    {% for state in row.cells %}<td>{% if state %}{% if scope_access[state.scope.id] %}<a class="state-link" href="/scopes/{{ state.scope.id }}">{{ ui.test_state(state.status, state.completed and state.blocker, state.overdue) }}</a>{% else %}{{ ui.test_state(state.status, state.completed and state.blocker, state.overdue) }}{% endif %}{% else %}<span class="visually-hidden">Není v rozsahu verze</span>{% endif %}</td>{% endfor %}</tr>
+    {% endfor %}
+  </tbody>
+  {% endfor %}
+</table>
+</div>
+<p class="muted">Prázdné pole znamená, že scénář v dané verzi není. Test s dvojí slepou kontrolou je hotový, až ho potvrdí oba testeři.</p>
+{% else %}<p>Verze zatím nemá žádné scénáře.{% if 'admin' in user.roles %} <a href="/admin/scenarios">Přidat scénář</a>{% endif %}</p>{% endif %}
 {% endif %}
 {% endblock %}

@@ -9,7 +9,9 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 from .db import iso_deadline, iso_now, utc_now
+from .errors import BusinessError
 from .security import hash_password, verify_password
+from .wording import file_size
 
 ROLES = {"admin", "tester", "viewer"}
 RESULTS = {"success", "failed", "untestable"}
@@ -18,7 +20,7 @@ RESULT_LABELS = {
     "failed": "Neúspěšný",
     "untestable": "Nelze otestovat",
     "pending": "Neprovedený",
-    "conflict": "Rozpor dvojí kontroly",
+    "conflict": "Rozpor",
 }
 ROLE_LABELS = {"admin": "Administrátor", "tester": "Tester", "viewer": "Dohled"}
 VERSION_STATUS_LABELS = {
@@ -27,17 +29,13 @@ VERSION_STATUS_LABELS = {
     "rejected": "Zamítnutá",
     "withdrawn": "Stažená",
 }
-SLOT_LABELS = {"single": "Test", "primary": "Hlavní tester", "secondary": "Zástup"}
+SLOT_LABELS = {"single": "Test", "primary": "Hlavní tester", "secondary": "Zástupce"}
 ALLOWED_ATTACHMENT_TYPES = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
     "image/webp": ".webp",
     "image/gif": ".gif",
 }
-
-
-class BusinessError(ValueError):
-    pass
 
 
 def transactional(function):
@@ -125,16 +123,18 @@ def create_user(
     role_set = set(roles)
     if not re.fullmatch(r"[A-Za-z0-9._-]{3,64}", username):
         raise BusinessError(
-            "Uživatelské jméno má 3–64 znaků a smí obsahovat písmena, číslice, tečku, pomlčku a podtržítko."
+            "Uživatelské jméno musí mít 3–64 znaků: písmena bez diakritiky, číslice, tečku, pomlčku nebo podtržítko."
         )
     if not display_name:
-        raise BusinessError("Zadejte jméno uživatele.")
+        raise BusinessError("Zadejte jméno a příjmení uživatele.")
     if not role_set or not role_set <= ROLES:
-        raise BusinessError("Vyberte alespoň jednu platnou roli.")
+        raise BusinessError("Vyberte alespoň jednu roli.")
     if can_change_results and not (role_set & {"admin", "tester"}):
-        raise BusinessError("Změnu potvrzených výsledků lze povolit pouze administrátorovi nebo testerovi.")
+        raise BusinessError(
+            "Měnit potvrzené výsledky lze povolit pouze administrátorovi nebo testerovi. Přidejte účtu jednu z těchto rolí."
+        )
     if get_user_by_username(db, username):
-        raise BusinessError("Uživatelské jméno již existuje.")
+        raise BusinessError("Toto uživatelské jméno už někdo používá. Zvolte jiné.")
     now = iso_now()
     cursor = db.execute(
         """
@@ -165,11 +165,15 @@ def update_user(
         raise BusinessError("Uživatel neexistuje.")
     role_set = set(roles)
     if not display_name.strip() or not role_set or not role_set <= ROLES:
-        raise BusinessError("Zadejte jméno a alespoň jednu platnou roli.")
+        raise BusinessError("Zadejte jméno a příjmení a vyberte alespoň jednu roli.")
     if can_change_results and not (role_set & {"admin", "tester"}):
-        raise BusinessError("Změnu potvrzených výsledků lze povolit pouze administrátorovi nebo testerovi.")
+        raise BusinessError(
+            "Měnit potvrzené výsledky lze povolit pouze administrátorovi nebo testerovi. Přidejte účtu jednu z těchto rolí."
+        )
     if user_id == actor["id"] and (not is_active or "admin" not in role_set):
-        raise BusinessError("Nelze odebrat vlastní administrátorská práva nebo svůj účet deaktivovat.")
+        raise BusinessError(
+            "Vlastnímu účtu nemůžete odebrat roli Administrátor ani ho deaktivovat. Požádejte jiného administrátora."
+        )
     if "admin" in user["roles"] and (not is_active or "admin" not in role_set):
         other_admins = db.execute(
             """
@@ -180,7 +184,9 @@ def update_user(
             (user_id,),
         ).fetchone()[0]
         if not other_admins:
-            raise BusinessError("Aplikace musí mít alespoň jednoho aktivního administrátora.")
+            raise BusinessError(
+                "Toto je poslední aktivní administrátor. Nejdřív přidělte roli Administrátor jinému účtu."
+            )
     db.execute(
         """
         UPDATE users
@@ -206,11 +212,11 @@ def reset_user_password(db: sqlite3.Connection, user_id: int, password: str) -> 
 def change_own_password(db: sqlite3.Connection, user_id: int, current: str, new: str) -> None:
     user = get_user(db, user_id)
     if not user or not verify_password(current, user["password_hash"]):
-        raise BusinessError("Současné heslo není správné.")
+        raise BusinessError("Současné heslo nesouhlasí. Zadejte ho znovu.")
     if len(new) < 12:
-        raise BusinessError("Heslo musí mít nejméně 12 znaků.")
+        raise BusinessError("Nové heslo je příliš krátké. Zadejte nejméně 12 znaků.")
     if verify_password(new, user["password_hash"]):
-        raise BusinessError("Nové heslo se musí lišit od současného.")
+        raise BusinessError("Nové heslo je stejné jako současné. Zvolte jiné.")
     db.execute(
         "UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?",
         (hash_password(new), iso_now(), user_id),
@@ -252,10 +258,12 @@ def create_group(
 ) -> int:
     testers = {user["id"]: user for user in list_users(db, active_only=True) if "tester" in user["roles"]}
     if main_tester_id not in testers:
-        raise BusinessError("Hlavní tester musí být aktivní uživatel s rolí Tester.")
+        raise BusinessError("Vyberte hlavního testera. Musí mít aktivní účet a roli Tester.")
     deputies = set(deputy_ids)
     if not deputies <= set(testers) or main_tester_id in deputies:
-        raise BusinessError("Zástupci musí být aktivní testeři a nesmí být shodní s hlavním testerem.")
+        raise BusinessError(
+            "Hlavní tester nemůže být zároveň zástupcem a zástupci musí mít aktivní účet s rolí Tester."
+        )
     if not name.strip():
         raise BusinessError("Zadejte název skupiny.")
     cursor = db.execute(
@@ -279,11 +287,11 @@ def update_group(
 ) -> None:
     group = get_group(db, group_id)
     if not group or group["archived_at"]:
-        raise BusinessError("Aktivní skupina neexistuje.")
+        raise BusinessError("Skupina je archivovaná nebo neexistuje, upravit ji nelze.")
     testers = {user["id"]: user for user in list_users(db, active_only=True) if "tester" in user["roles"]}
     deputies = set(deputy_ids)
     if main_tester_id not in testers or not deputies <= set(testers) or main_tester_id in deputies:
-        raise BusinessError("Zkontrolujte hlavního testera a zástupy.")
+        raise BusinessError("Hlavní tester nemůže být zároveň zástupcem a všichni musí mít aktivní účet s rolí Tester.")
     if not name.strip():
         raise BusinessError("Zadejte název skupiny.")
     db.execute(
@@ -396,7 +404,7 @@ def create_scope(db: sqlite3.Connection, version_id: int, scenario_id: int) -> i
         (scenario_id,),
     ).fetchone()
     if not scenario or scenario["archived_at"] or scenario["group_archived_at"]:
-        raise BusinessError("Do verze lze přidat pouze aktivní scénář aktivní skupiny.")
+        raise BusinessError("Do verze lze přidat jen scénář, který není archivovaný a patří do aktivní skupiny.")
     existing = db.execute(
         "SELECT id FROM version_scenarios WHERE version_id = ? AND scenario_id = ?",
         (version_id, scenario_id),
@@ -419,7 +427,7 @@ def create_version(
     if not re.fullmatch(r"\d{3}", number):
         raise BusinessError("Číslo verze musí mít přesně tři číslice.")
     if db.execute("SELECT 1 FROM versions WHERE number = ?", (number,)).fetchone():
-        raise BusinessError("Verze s tímto číslem již existuje.")
+        raise BusinessError("Verze s tímto číslem už existuje. Zkontrolujte číslo od dodavatele.")
     if kind == "incremental":
         parent = db.execute("SELECT * FROM versions WHERE id = ?", (parent_version_id,)).fetchone()
         if not parent or parent["kind"] != "main":
@@ -427,7 +435,7 @@ def create_version(
         if parent["status"] != "open":
             raise BusinessError("Přírůstkovou verzi lze založit pouze pro otevřenou hlavní verzi.")
     elif kind != "main":
-        raise BusinessError("Neplatný typ verze.")
+        raise BusinessError("Neznámý typ verze.")
     created_at = utc_now()
     cursor = db.execute(
         """
@@ -452,7 +460,7 @@ def create_version(
     else:
         selected = list(dict.fromkeys(scenario_ids))
         if not selected:
-            raise BusinessError("Přírůstková verze musí obsahovat alespoň jeden scénář.")
+            raise BusinessError("Přírůstková verze musí obsahovat alespoň jeden scénář. Vyberte, co se má testovat.")
     for scenario_id in selected:
         create_scope(db, version_id, scenario_id)
     return version_id
@@ -470,11 +478,11 @@ def create_scenario(
 ) -> int:
     group = get_group(db, group_id)
     if not group or group["archived_at"]:
-        raise BusinessError("Skupina neexistuje nebo je archivovaná.")
+        raise BusinessError("Skupina je archivovaná nebo neexistuje. Vyberte jinou.")
     if "admin" not in actor["roles"] and not is_group_member(db, group_id, actor["id"]):
-        raise BusinessError("Tester může přidávat scénáře pouze do své skupiny.")
+        raise BusinessError("Scénář můžete přidat jen do skupiny, ve které testujete.")
     if not name.strip() or not steps.strip() or not expected_result.strip():
-        raise BusinessError("Název, kroky a očekávaný výsledek jsou povinné.")
+        raise BusinessError("Vyplňte název, kroky a očekávaný výsledek.")
     try:
         cursor = db.execute(
             """
@@ -492,7 +500,7 @@ def create_scenario(
             ),
         )
     except sqlite3.IntegrityError as error:
-        raise BusinessError("Scénář se stejným názvem již ve skupině existuje.") from error
+        raise BusinessError("Scénář s tímto názvem už ve skupině je. Zvolte jiný název.") from error
     scenario_id = cursor.lastrowid
     open_main_versions = db.execute(
         "SELECT id FROM versions WHERE kind = 'main' AND status = 'open' ORDER BY id"
@@ -690,16 +698,18 @@ def decider_id(db: sqlite3.Connection, state: dict[str, Any]) -> int | None:
 
 def _validate_result(result: str, note: str, helpdesk_url: str, is_blocker: bool) -> tuple[str, str, int]:
     if result not in RESULTS:
-        raise BusinessError("Neplatný výsledek testu.")
+        raise BusinessError("Vyberte výsledek testu.")
     if len(note) > 10000:
-        raise BusinessError("Poznámka je příliš dlouhá.")
+        raise BusinessError("Poznámka je příliš dlouhá. Zkraťte ji na 10 000 znaků.")
     helpdesk_url = helpdesk_url.strip()
     if result == "failed":
         parsed = urlparse(helpdesk_url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise BusinessError("U neúspěšného testu je povinný platný HTTP(S) odkaz na požadavek v helpdesku.")
+            raise BusinessError(
+                "U neúspěšného testu chybí platný odkaz na požadavek v helpdesku. Vložte celou adresu včetně https://."
+            )
         if len(helpdesk_url) > 2000:
-            raise BusinessError("Odkaz na helpdesk je příliš dlouhý.")
+            raise BusinessError("Odkaz do helpdesku je příliš dlouhý. Vložte adresu do 2 000 znaků.")
     else:
         helpdesk_url = ""
         is_blocker = False
@@ -721,7 +731,7 @@ def submit_result(
     state = get_scope_state(db, scope_id)
     scope = state["scope"]
     if state["locked"]:
-        raise BusinessError("Verze je uzamčená a výsledek již nelze měnit.")
+        raise BusinessError("Verze je uzamčená, výsledky už nelze měnit.")
     note, helpdesk_url, blocker = _validate_result(result, note, helpdesk_url, is_blocker)
     now = iso_now()
     if assignment_id is not None:
@@ -729,11 +739,11 @@ def submit_result(
             (item for item in state["assignments"] if item["id"] == assignment_id and item["result"]), None
         )
         if not assignment:
-            raise BusinessError("Potvrzený výsledek neexistuje.")
+            raise BusinessError("Tento výsledek ještě nebyl potvrzen, není co měnit.")
         if not user["can_change_results"] or not ({"admin", "tester"} & set(user["roles"])):
-            raise BusinessError("Nemáte oprávnění měnit potvrzený výsledek.")
+            raise BusinessError("Nemáte oprávnění měnit potvrzené výsledky. Přidělit ho může administrátor.")
         if scope["double_control"] and not state["both"] and assignment["tester_id"] != user["id"]:
-            raise BusinessError("Výsledek druhé osoby je při dvojí kontrole skrytý.")
+            raise BusinessError("Výsledek druhého testera zůstává skrytý, dokud test nepotvrdíte oba.")
         db.execute(
             """
             INSERT INTO result_history
@@ -766,22 +776,22 @@ def submit_result(
         db.execute("UPDATE result_resolutions SET active = 0 WHERE version_scenario_id = ? AND active = 1", (scope_id,))
         return assignment_id
     if "tester" not in user["roles"]:
-        raise BusinessError("Výsledek může zapsat pouze uživatel s rolí Tester.")
+        raise BusinessError("Výsledek může potvrdit jen uživatel s rolí Tester.")
     selected_slot = slot or available_slot(db, state, user)
     if not selected_slot:
-        raise BusinessError("Tento scénář pro vás není čekající nebo jste jej již provedli.")
+        raise BusinessError("Tento test na vás nečeká. Buď už je hotový, nebo ho má provést někdo jiný.")
     if scope["double_control"]:
         assignment = next((item for item in state["assignments"] if item["slot"] == selected_slot), None)
         if not assignment or not _slot_available(db, scope, assignment, user):
-            raise BusinessError("Nejste oprávněni vyplnit tuto část dvojí kontroly.")
+            raise BusinessError("Tuto část dvojí slepé kontroly má provést někdo jiný.")
         assignment_id = assignment["id"]
         db.execute("UPDATE test_assignments SET tester_id = ? WHERE id = ?", (user["id"], assignment_id))
     else:
         if not is_group_member(db, scope["group_id"], user["id"]):
-            raise BusinessError("Nejste testerem této skupiny.")
+            raise BusinessError("V této skupině netestujete. Přidat vás může administrátor.")
         assignment = next((item for item in state["assignments"] if item["slot"] == "single"), None)
         if assignment and assignment["result"]:
-            raise BusinessError("Výsledek již byl potvrzen.")
+            raise BusinessError("Výsledek už mezitím potvrdil někdo jiný.")
         if assignment:
             assignment_id = assignment["id"]
             db.execute("UPDATE test_assignments SET tester_id = ? WHERE id = ?", (user["id"], assignment_id))
@@ -808,13 +818,15 @@ def prepare_attachments(files: Iterable[Any], max_bytes: int) -> list[dict[str, 
         if not getattr(upload, "filename", None):
             continue
         if len(prepared) >= 5:
-            raise BusinessError("K výsledku lze přiložit nejvýše pět snímků.")
+            raise BusinessError("Vybrali jste víc než 5 snímků. Vyberte jich nejvýše 5.")
         content_type = (upload.content_type or "").lower()
         if content_type not in ALLOWED_ATTACHMENT_TYPES:
-            raise BusinessError("Přílohy musí být obrázky PNG, JPEG, WebP nebo GIF.")
+            raise BusinessError("Přiložit lze jen obrázky PNG, JPEG, WebP nebo GIF.")
         content = upload.file.read(max_bytes + 1)
         if len(content) > max_bytes:
-            raise BusinessError(f"Příloha {upload.filename} překračuje povolenou velikost.")
+            raise BusinessError(
+                f"Snímek {upload.filename} je větší než {file_size(max_bytes)}. Zmenšete ho nebo vyberte jiný."
+            )
         prepared.append(
             {
                 "original_name": Path(upload.filename).name[:255],
@@ -865,7 +877,7 @@ def list_attachments(db: sqlite3.Connection, assignment_ids: Iterable[int]) -> l
 def activate_double_control(db: sqlite3.Connection, scope_id: int) -> None:
     state = get_scope_state(db, scope_id)
     if state["locked"]:
-        raise BusinessError("Uzamčenou verzi již nelze měnit.")
+        raise BusinessError("Verze je uzamčená, měnit ji už nelze.")
     db.execute("UPDATE version_scenarios SET double_control = 1 WHERE id = ?", (scope_id,))
     ensure_assignments(db, scope_id)
 
@@ -874,13 +886,13 @@ def activate_double_control(db: sqlite3.Connection, scope_id: int) -> None:
 def delegate_tester(db: sqlite3.Connection, scope_id: int, slot: str, user_id: int) -> None:
     state = get_scope_state(db, scope_id)
     if state["locked"] or not state["scope"]["double_control"] or slot not in {"primary", "secondary"}:
-        raise BusinessError("Delegovat lze pouze část dvojí kontroly v otevřené verzi.")
+        raise BusinessError("Test lze předat jen u dvojí slepé kontroly v otevřené verzi.")
     assignee = get_user(db, user_id)
     if not assignee or not assignee["is_active"] or "tester" not in assignee["roles"]:
-        raise BusinessError("Delegovaný uživatel musí být aktivní tester.")
+        raise BusinessError("Test lze předat jen uživateli s aktivním účtem a rolí Tester.")
     assignment = next((item for item in state["assignments"] if item["slot"] == slot), None)
     if not assignment or assignment["result"]:
-        raise BusinessError("Část s již potvrzeným výsledkem nelze delegovat.")
+        raise BusinessError("Tento test už má potvrzený výsledek, předat ho nelze.")
     db.execute(
         "UPDATE test_assignments SET tester_id = ?, ad_hoc = 1 WHERE id = ?",
         (user_id, assignment["id"]),
@@ -891,9 +903,9 @@ def delegate_tester(db: sqlite3.Connection, scope_id: int, slot: str, user_id: i
 def set_blocker_override(db: sqlite3.Connection, scope_id: int, actor: dict[str, Any], value: int | None) -> None:
     state = get_scope_state(db, scope_id)
     if state["locked"]:
-        raise BusinessError("Uzamčenou verzi již nelze měnit.")
+        raise BusinessError("Verze je uzamčená, měnit ji už nelze.")
     if value not in (None, 0, 1):
-        raise BusinessError("Neplatná hodnota blokru.")
+        raise BusinessError("Vyberte, zda jde o blokr.")
     old_value = state["scope"]["blocker_override"]
     now = iso_now()
     db.execute(
@@ -925,17 +937,17 @@ def resolve_conflict(
 ) -> None:
     state = get_scope_state(db, scope_id)
     if state["locked"] or state["status"] != "conflict":
-        raise BusinessError("Tento rozpor nelze právě rozhodnout.")
+        raise BusinessError("Není co rozhodnout. Rozpor už je vyřešený nebo je verze uzamčená.")
     if decider_id(db, state) != user["id"]:
-        raise BusinessError("Rozpor může rozhodnout pouze určený hlavní tester nebo oficiální zástup.")
+        raise BusinessError("Rozpor může rozhodnout pouze určený hlavní tester nebo oficiální zástupce.")
     by_slot = {item["slot"]: item for item in state["assignments"]}
     allowed = {by_slot["primary"]["result"], by_slot["secondary"]["result"]}
     if final_result not in allowed:
-        raise BusinessError("Rozhodnutí musí vybrat jeden ze dvou provedených výsledků.")
+        raise BusinessError("Vyberte jeden ze dvou potvrzených výsledků.")
     if final_result != "failed":
         final_is_blocker = False
     if len(final_note) > 10000:
-        raise BusinessError("Poznámka k rozhodnutí je příliš dlouhá.")
+        raise BusinessError("Poznámka k rozhodnutí je příliš dlouhá. Zkraťte ji na 10 000 znaků.")
     db.execute(
         """
         INSERT INTO result_resolutions
@@ -960,9 +972,11 @@ def resolve_conflict(
 def remove_scope(db: sqlite3.Connection, scope_id: int) -> None:
     state = get_scope_state(db, scope_id)
     if state["locked"]:
-        raise BusinessError("Uzamčenou verzi již nelze měnit.")
+        raise BusinessError("Verze je uzamčená, měnit ji už nelze.")
     if any(item["result"] for item in state["assignments"]):
-        raise BusinessError("Scénář s provedeným testem nelze z verze odebrat; archivujte jej ve správě scénářů.")
+        raise BusinessError(
+            "Scénář už má potvrzený výsledek, z verze ho odebrat nelze. Pro příští verze ho archivujte ve Správě."
+        )
     db.execute("DELETE FROM version_scenarios WHERE id = ?", (scope_id,))
 
 
@@ -972,9 +986,9 @@ def set_version_status(
 ) -> None:
     version = get_version(db, version_id)
     if not version or version["status"] != "open":
-        raise BusinessError("Stav lze změnit pouze u otevřené verze.")
+        raise BusinessError("Verze už je uzavřená, její stav nelze změnit.")
     if status not in {"deployed", "rejected", "withdrawn"}:
-        raise BusinessError("Neplatný stav verze.")
+        raise BusinessError("Vyberte nový stav verze.")
     if status == "deployed":
         if not approver_name.strip():
             raise BusinessError("Zadejte jméno schvalovatele.")

@@ -1,12 +1,15 @@
 {% extends 'base.html' %}
-{% block title %}Moje fronta{% endblock %}
+{% block title %}Moje testy{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Moje fronta</h1><p>Čekající scénáře otevřených verzí ve vašich skupinách.</p></div><a class="button" href="/scenarios/new">Přidat scénář do skupiny</a></div>
+<div class="page-heading"><div><h1>Moje testy</h1><p class="lead">{% if waiting %}Čeká na vás {{ counted(waiting|length, 'test', 'testy', 'testů') }}.{% else %}Teď na vás nečeká žádný test. Nové se objeví, až administrátor založí další verzi.{% endif %}</p></div><a class="button button-secondary" href="/scenarios/new">Přidat scénář</a></div>
 {% for group_name, items in waiting|groupby('scope.group_name') %}
-<section class="card"><h2>{{ group_name }}</h2><div class="table-wrap"><table><thead><tr><th>Verze</th><th>Scénář</th><th>Kontrola</th><th>Termín</th><th></th></tr></thead><tbody>
-{% for state in items %}<tr class="{{ 'overdue-row' if state.overdue }}"><td>{{ state.scope.version_number }}</td><td><a href="/scopes/{{ state.scope.id }}">{{ state.scope.scenario_name }}</a></td><td>{{ 'Dvojí slepá' if state.scope.double_control else 'Jednoduchá' }}</td><td>{{ state.scope.deadline|datetime }}{% if state.overdue %}<small class="overdue-text">Po termínu</small>{% endif %}</td><td><a class="button small" href="/scopes/{{ state.scope.id }}">Otevřít test</a></td></tr>{% endfor %}
+<section><h2>{{ group_name }}</h2>
+<div class="table-wrap"><table class="fixed-cols"><thead><tr><th scope="col">Scénář</th><th scope="col">Verze</th><th scope="col">Termín</th><th scope="col"><span class="visually-hidden">Akce</span></th></tr></thead><tbody>
+{% for state in items %}<tr><th scope="row"><a href="/scopes/{{ state.scope.id }}">{{ state.scope.scenario_name }}</a>{% if state.scope.double_control %}<small>Dvojí slepá kontrola</small>{% endif %}</th><td>{{ ui.lot(state.scope.version_number, 's') }}</td><td data-label="Termín">{{ state.scope.deadline|datetime }}{% if state.overdue %}<small class="late">Po termínu</small>{% endif %}</td><td class="cell-action"><a class="button button-small" href="/scopes/{{ state.scope.id }}">Provést test<span class="visually-hidden"> {{ state.scope.scenario_name }}</span></a></td></tr>{% endfor %}
 </tbody></table></div></section>
-{% else %}<section class="card"><h2>Žádné čekající testy</h2><p>Ve frontě aktuálně nemáte žádný scénář.</p></section>{% endfor %}
-<section class="card"><h2>Potvrzené výsledky v otevřených verzích</h2><p>Úpravy potvrzených výsledků jsou dostupné pouze uživatelům výslovně pověřeným administrátorem.</p>
-<div class="table-wrap"><table><thead><tr><th>Skupina</th><th>Verze</th><th>Scénář</th><th>Stav</th><th></th></tr></thead><tbody>{% for state in confirmed %}<tr><td>{{ state.scope.group_name }}</td><td>{{ state.scope.version_number }}</td><td>{{ state.scope.scenario_name }}</td><td>{{ state.status_label }}</td><td><a href="/scopes/{{ state.scope.id }}">Detail</a></td></tr>{% else %}<tr><td colspan="5">Žádné potvrzené výsledky.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endfor %}
+{% if confirmed %}
+<section><h2>Potvrzené výsledky v otevřených verzích</h2><p>{% if user.can_change_results %}Výsledky můžete změnit v detailu testu, dokud je verze otevřená.{% else %}Pokud je ve výsledku chyba, požádejte o opravu administrátora.{% endif %}</p>
+<div class="table-wrap"><table class="fixed-cols"><thead><tr><th scope="col">Scénář</th><th scope="col">Verze</th><th scope="col">Skupina</th><th scope="col">Výsledek</th></tr></thead><tbody>{% for state in confirmed %}<tr><th scope="row"><a href="/scopes/{{ state.scope.id }}">{{ state.scope.scenario_name }}</a></th><td>{{ ui.lot(state.scope.version_number, 's') }}</td><td>{{ state.scope.group_name }}</td><td>{% if state.scope.double_control and not state.both %}Čeká na druhého testera{% else %}{{ ui.test_state(state.status, state.completed and state.blocker) }}{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endif %}
 {% endblock %}

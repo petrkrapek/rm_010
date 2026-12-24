@@ -1,9 +1,14 @@
-{% extends 'base.html' %}
-{% block title %}Přírůstková verze{% endblock %}
-{% block content %}{% include 'admin/nav.html' %}<h1>Založit přírůstkovou verzi</h1><p>Dodavatel přiděluje vlastní třímístné číslo. Aplikace předvyplní dokončené scénáře označené jako blokr ve zvolené hlavní verzi; rozsah můžete upravit.</p>
-{% if not mains %}<div class="alert warning">Nejprve založte otevřenou hlavní verzi.</div>{% else %}
-<section class="card"><form method="get" action="/admin/versions/incremental" class="form-row"><label>Hlavní verze<select name="parent_id">{% for main in mains %}<option value="{{ main.id }}" {{ 'selected' if parent and main.id == parent.id }}>Verze {{ main.number }}</option>{% endfor %}</select></label><button class="secondary" type="submit">Načíst blokry</button></form></section>
-<form method="post" action="/admin/versions/incremental" class="stack"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="parent_version_id" value="{{ parent.id }}"><section class="card"><label>Číslo přírůstkové verze<input name="number" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" required></label></section>
-{% for group_name, items in scenarios|groupby('group_name') %}<section class="card"><h2>{{ group_name }}</h2>{% for scenario in items %}<label class="checkbox scenario-check"><input type="checkbox" name="scenario_ids" value="{{ scenario.id }}" {{ 'checked' if scenario.id in blockers }}> <span><strong>{{ scenario.name }}</strong>{% if scenario.id in blockers %}<span class="badge failed-text">Blokr v {{ parent.number }}</span>{% endif %}<small>{{ scenario.description }}</small></span></label>{% endfor %}</section>{% endfor %}
-<button type="submit">Založit přírůstkovou verzi</button></form>{% endif %}
+{% extends 'admin/base.html' %}
+{% block title %}Nová přírůstková verze{% endblock %}
+{% block content %}
+<div class="medium">
+<h1>Založit přírůstkovou verzi</h1><p class="lead">Předem vybrané jsou scénáře, které v hlavní verzi skončily jako blokr. Výběr upravte podle toho, co dodavatel opravil.</p>
+{% if not mains %}{% call ui.notice() %}Není otevřená žádná hlavní verze, ke které by přírůstková patřila. <a href="/admin/versions">Založit hlavní verzi</a>{% endcall %}{% else %}
+{% if mains|length > 1 %}<form method="get" action="/admin/versions/incremental" class="panel inline-form"><label>Hlavní verze<select name="parent_id">{% for main in mains %}<option value="{{ main.id }}" {{ 'selected' if parent and main.id == parent.id }}>{{ main.number }}</option>{% endfor %}</select></label><button class="button button-secondary" type="submit">Načíst blokry</button></form>{% endif %}
+<form method="post" action="/admin/versions/incremental" class="stack">{{ ui.csrf(csrf_token) }}<input type="hidden" name="parent_version_id" value="{{ parent.id }}">
+<div class="panel stack"><p>Patří k hlavní verzi <strong>{{ parent.number }}</strong>.</p><label>Číslo přírůstkové verze<input class="short" name="number" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" required><small>Tři číslice od dodavatele. Termín testů bude za dva dny.</small></label></div>
+<h2>Co se má testovat</h2>
+{% for group_name, items in scenarios|groupby('group_name') %}<fieldset class="panel pick-list"><legend>{{ group_name }}</legend>{% for scenario in items %}<label class="check"><input type="checkbox" name="scenario_ids" value="{{ scenario.id }}" {{ 'checked' if scenario.id in blockers }}><span>{{ scenario.name }}{% if scenario.description %}<small>{{ scenario.description }}</small>{% endif %}</span>{% if scenario.id in blockers %}<span class="state state-failed is-blocker">Blokr ve verzi {{ parent.number }}</span>{% endif %}</label>{% endfor %}</fieldset>{% endfor %}
+<div class="button-row"><button class="button" type="submit">Založit přírůstkovou verzi</button><a class="button button-secondary" href="/admin/versions">Zpět bez uložení</a></div></form>{% endif %}
+</div>
 {% endblock %}
