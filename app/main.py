@@ -13,7 +13,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from .admin import router as admin_router
 from .auth import require_report_access, require_tester, require_user
 from .config import Settings
-from .db import Database, get_db, iso_now
+from .db import Database, get_db
+from .overview import build_overview
 from .services import (
     BusinessError,
     available_slot,
@@ -36,10 +37,21 @@ from .services import (
     visible_assignments,
 )
 from .templating import flash, render
+from .wording import INVALID_INPUT, error_text, file_size
 
 
 def _safe_next(value: str) -> str:
     return value if value.startswith("/") and not value.startswith("//") else "/dashboard"
+
+
+def _secured(response: Response) -> Response:
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    )
+    return response
 
 
 def _session_user(request: Request) -> dict[str, Any] | None:
@@ -88,21 +100,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if request.method == "POST":
             content_length = int(request.headers.get("content-length", "0"))
             if content_length > settings.max_upload_bytes * 5 + 1024 * 1024:
-                return Response("Požadavek je příliš velký", status_code=413)
+                return _secured(
+                    render(
+                        request,
+                        "error.html",
+                        _session_user(request),
+                        status_code=413,
+                        status=413,
+                        title="Snímky jsou příliš velké",
+                        message=f"Přiložte nejvýše 5 obrázků, každý do {file_size(settings.max_upload_bytes)}. Výsledek se neuložil.",
+                    )
+                )
             await request.body()
             form = await request.form()
             expected = request.session.get("csrf_token", "")
             supplied = str(form.get("csrf_token", ""))
             if not expected or not supplied or not secrets.compare_digest(expected, supplied):
-                return Response("Neplatný nebo chybějící CSRF token", status_code=403)
-        response = await call_next(request)
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "same-origin"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        )
-        return response
+                return _secured(
+                    render(
+                        request,
+                        "error.html",
+                        _session_user(request),
+                        status_code=403,
+                        status=403,
+                        title="Platnost stránky vypršela",
+                        message="Formulář se neodeslal. Vraťte se o krok zpět, obnovte stránku a odešlete ho znovu.",
+                    )
+                )
+        return _secured(await call_next(request))
 
     app.add_middleware(
         SessionMiddleware,
@@ -127,7 +152,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             _session_user(request),
             status_code=403,
             status=403,
-            message="K této akci nemáte oprávnění.",
+            title="Sem nemáte přístup",
+            message="Vaše role tuto stránku nebo akci nepovoluje. Pokud ji potřebujete, požádejte administrátora o změnu role.",
         )
 
     @app.exception_handler(404)
@@ -138,12 +164,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             _session_user(request),
             status_code=404,
             status=404,
-            message="Požadovaná stránka neexistuje.",
+            title="Stránka tu není",
+            message="Adresa je neúplná nebo stránka už neexistuje.",
         )
 
     @app.exception_handler(BusinessError)
     async def business_error(request: Request, error: BusinessError):
-        return render(request, "error.html", _session_user(request), status_code=400, status=400, message=str(error))
+        return render(
+            request,
+            "error.html",
+            _session_user(request),
+            status_code=400,
+            status=400,
+            title="Akci se nepodařilo dokončit",
+            message=str(error),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError):
@@ -153,7 +188,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             _session_user(request),
             status_code=400,
             status=400,
-            message="Zkontrolujte zadané hodnoty.",
+            title="Akci se nepodařilo dokončit",
+            message=INVALID_INPUT,
         )
 
     @app.get("/login")
@@ -173,7 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 request,
                 "login.html",
                 next=_safe_next(str(form.get("next", "/dashboard"))),
-                error="Neplatné přihlašovací údaje nebo deaktivovaný účet.",
+                error="Přihlášení se nezdařilo. Zkontrolujte jméno a heslo. Pokud potíže trvají, může být účet deaktivovaný, obraťte se na administrátora.",
                 status_code=401,
             )
         request.session.clear()
@@ -203,7 +239,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         form = await request.form()
         new_password = str(form.get("new_password", ""))
         if new_password != str(form.get("confirm_password", "")):
-            flash(request, "Nová hesla se neshodují.", "error")
+            flash(request, "Nová hesla se neshodují. Zadejte je znovu.", "error")
         else:
             try:
                 change_own_password(
@@ -214,10 +250,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 fresh_user = get_user(db, user["id"])
                 request.session["user_id"] = fresh_user["id"]
-                flash(request, "Heslo bylo změněno.")
+                flash(request, "Heslo je změněné.")
                 return RedirectResponse("/dashboard", status_code=303)
             except BusinessError as error:
-                flash(request, str(error), "error")
+                flash(request, error_text(error), "error")
         return RedirectResponse("/account/password", status_code=303)
 
     @app.get("/dashboard")
@@ -226,21 +262,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         main = current_main_version(db)
         if not main:
-            return render(request, "dashboard.html", user, main=None, versions=[], summary={}, scope_access={})
+            return render(request, "dashboard.html", user, main=None, versions=[], overview=None, scope_access={})
         main, family = get_family(db, main["id"])
         versions = [{"version": version, "states": list_scope_states(db, version["id"])} for version in family]
-        summary: dict[str, dict[str, Any]] = {}
-        for item in versions:
-            for state in item["states"]:
-                group_name = state["scope"]["group_name"]
-                bucket = summary.setdefault(
-                    group_name,
-                    {"success": 0, "failed": 0, "untestable": 0, "pending": 0, "conflict": 0, "overdue": 0, "total": 0},
-                )
-                bucket[state["status"]] += 1
-                bucket["total"] += 1
-                if state["overdue"]:
-                    bucket["overdue"] += 1
         scope_access = {
             state["scope"]["id"]: can_view_scope(db, state, user) for item in versions for state in item["states"]
         }
@@ -250,9 +274,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             user,
             main=main,
             versions=versions,
-            summary=summary,
+            overview=build_overview(main, versions),
             scope_access=scope_access,
-            now=iso_now(),
         )
 
     @app.get("/queue")
@@ -363,9 +386,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 assignment_id=assignment_id,
             )
             store_attachments(db, assignment_id, request.app.state.settings.attachment_dir, files)
-            flash(request, "Výsledek byl uložen.")
+            flash(
+                request,
+                "Výsledek je potvrzený."
+                if not assignment_raw
+                else "Výsledek je změněný. Původní hodnota zůstala v historii.",
+            )
         except (BusinessError, ValueError) as error:
-            flash(request, str(error), "error")
+            flash(request, error_text(error), "error")
         return RedirectResponse(f"/scopes/{scope_id}", status_code=303)
 
     @app.post("/scopes/{scope_id}/resolution")
@@ -385,9 +413,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 str(form.get("final_note", "")),
                 form.get("final_is_blocker") == "1",
             )
-            flash(request, "Rozpor byl rozhodnut a zaznamenán.")
+            flash(request, "Rozpor je rozhodnutý.")
         except BusinessError as error:
-            flash(request, str(error), "error")
+            flash(request, error_text(error), "error")
         return RedirectResponse(f"/scopes/{scope_id}", status_code=303)
 
     @app.get("/attachments/{attachment_id}")
@@ -439,10 +467,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 str(form.get("steps", "")),
                 str(form.get("expected_result", "")),
             )
-            flash(request, "Scénář byl přidán a zařazen do otevřených hlavních verzí.")
+            flash(request, "Scénář je přidaný. Zařadil se do všech otevřených hlavních verzí.")
             return RedirectResponse(f"/queue?created={scenario_id}", status_code=303)
         except (BusinessError, ValueError) as error:
-            flash(request, str(error), "error")
+            flash(request, error_text(error), "error")
             return RedirectResponse("/scenarios/new", status_code=303)
 
     @app.get("/reports")

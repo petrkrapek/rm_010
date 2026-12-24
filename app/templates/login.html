@@ -1,16 +1,17 @@
 {% extends 'base.html' %}
 {% block title %}Přihlášení{% endblock %}
 {% block content %}
-<section class="card narrow">
-  <h1>Přihlášení do Release Manageru</h1>
-  <p>Použijte lokální účet založený administrátorem.</p>
-  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
-  <form method="post" action="/login" class="stack">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Uživatelské jméno<input name="username" autocomplete="username" required autofocus></label>
-    <label>Heslo<input type="password" name="password" autocomplete="current-password" required></label>
+<div class="narrow">
+  <h1>Přihlášení</h1>
+  <p class="lead">Evidence testů nových verzí NIS Chameleon před nasazením.</p>
+  {% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/login" class="panel stack">
+    {{ ui.csrf(csrf_token) }}
     <input type="hidden" name="next" value="{{ next }}">
-    <button type="submit">Přihlásit</button>
+    <label>Uživatelské jméno<input name="username" autocomplete="username" autocapitalize="none" required autofocus></label>
+    <label>Heslo<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="button" type="submit">Přihlásit se</button>
   </form>
-</section>
+  <p class="muted">Nemáte účet nebo jste zapomněli heslo? Obraťte se na administrátora aplikace.</p>
+</div>
 {% endblock %}

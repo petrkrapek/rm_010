@@ -104,7 +104,7 @@ def test_failed_requires_helpdesk_and_blocker_prefills_concurrent_incrementals(d
         f"/scopes/{test_scope_id}/result",
         {"slot": "single", "result": "failed", "note": "Chyba", "helpdesk_url": ""},
     )
-    assert "povinný platný HTTP(S) odkaz" in response.text
+    assert "chybí platný odkaz na požadavek v helpdesku" in response.text
     assert db.execute("SELECT COUNT(*) FROM test_results").fetchone()[0] == 0
 
     response = post(
@@ -377,5 +377,5 @@ def test_dashboard_highlights_tests_over_two_day_deadline(db, clients, basic):
     login(main, "main.tester", MAIN_PASSWORD)
     response = main.get("/dashboard")
     assert response.status_code == 200
-    assert "Neprovedeno do dvou dnů" in response.text
-    assert "overdue-row" in response.text
+    assert "Neprovedený, po termínu" in response.text
+    assert "1 test po termínu" in response.text

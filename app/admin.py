@@ -32,9 +32,15 @@ from .services import (
     update_user,
 )
 from .templating import flash, render
+from .wording import error_text
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 AdminUser = dict[str, Any]
+STATUS_CHANGED = {
+    "deployed": "Verze je označená jako nasazená a uzamčená.",
+    "rejected": "Verze je zamítnutá a uzamčená.",
+    "withdrawn": "Verze je stažená a uzamčená.",
+}
 
 
 def _testers(db: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -75,9 +81,9 @@ async def user_create(
             form.getlist("roles"),
             form.get("can_change_results") == "1",
         )
-        flash(request, "Uživatelský účet byl vytvořen.")
+        flash(request, "Účet je vytvořený. Předejte uživateli výchozí heslo, po přihlášení si ho změní.")
     except (BusinessError, ValueError) as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse("/admin/users", status_code=303)
 
 
@@ -96,9 +102,9 @@ async def user_update(
             form.get("is_active") == "1",
             form.get("can_change_results") == "1",
         )
-        flash(request, "Uživatelský účet byl aktualizován.")
+        flash(request, "Změny účtu jsou uložené.")
     except BusinessError as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse("/admin/users", status_code=303)
 
 
@@ -109,9 +115,9 @@ async def user_password(
     form = await request.form()
     try:
         reset_user_password(db, user_id, str(form.get("password", "")))
-        flash(request, "Bylo nastaveno nové výchozí heslo; uživatel jej po přihlášení změní.")
+        flash(request, "Nové výchozí heslo je nastavené. Předejte ho uživateli, po přihlášení si ho změní.")
     except (BusinessError, ValueError) as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse("/admin/users", status_code=303)
 
 
@@ -135,13 +141,13 @@ async def group_create(
             _int_list(form.getlist("deputy_ids")),
             form.get("double_control") == "1",
         )
-        flash(request, "Skupina a matice testerů byly vytvořeny.")
+        flash(request, "Skupina je vytvořená.")
     except (BusinessError, ValueError, sqlite3.IntegrityError) as error:
         flash(
             request,
             str(error)
             if isinstance(error, BusinessError)
-            else "Skupinu se nepodařilo vytvořit; zkontrolujte název a matici.",
+            else "Skupinu se nepodařilo vytvořit. Zkontrolujte, že skupina se stejným názvem ještě neexistuje a že má hlavního testera.",
             "error",
         )
     return RedirectResponse("/admin/groups", status_code=303)
@@ -162,11 +168,16 @@ async def group_update(
             form.get("double_control") == "1",
         )
         flash(
-            request, "Skupina byla aktualizována. Aktivovaná dvojí kontrola zůstává u již otevřených scénářů zachována."
+            request,
+            "Změny skupiny jsou uložené. Testy, které už v otevřených verzích mají dvojí slepou kontrolu, ji mají dál.",
         )
     except (BusinessError, ValueError, sqlite3.IntegrityError) as error:
         flash(
-            request, str(error) if isinstance(error, BusinessError) else "Skupinu se nepodařilo aktualizovat.", "error"
+            request,
+            str(error)
+            if isinstance(error, BusinessError)
+            else "Změny se neuložily. Zkontrolujte, že skupina se stejným názvem ještě neexistuje.",
+            "error",
         )
     return RedirectResponse("/admin/groups", status_code=303)
 
@@ -176,7 +187,7 @@ def group_archive(
     group_id: int, request: Request, user: AdminUser = Depends(require_admin), db: sqlite3.Connection = Depends(get_db)
 ):
     archive_group(db, group_id)
-    flash(request, "Skupina byla archivována. Historické výsledky zůstaly zachovány.")
+    flash(request, "Skupina je archivovaná. Dřívější výsledky zůstaly.")
     return RedirectResponse("/admin/groups", status_code=303)
 
 
@@ -214,9 +225,9 @@ async def scenario_create(
             str(form.get("steps", "")),
             str(form.get("expected_result", "")),
         )
-        flash(request, "Scénář byl vytvořen a přidán do otevřených hlavních verzí.")
+        flash(request, "Scénář je přidaný. Zařadil se do všech otevřených hlavních verzí.")
     except (BusinessError, ValueError) as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse("/admin/scenarios", status_code=303)
 
 
@@ -228,7 +239,7 @@ def scenario_archive(
     db: sqlite3.Connection = Depends(get_db),
 ):
     archive_scenario(db, scenario_id)
-    flash(request, "Scénář byl archivován; historické výsledky zůstaly zachovány.")
+    flash(request, "Scénář je archivovaný. Dřívější výsledky zůstaly.")
     return RedirectResponse("/admin/scenarios", status_code=303)
 
 
@@ -253,10 +264,10 @@ async def version_main(
     form = await request.form()
     try:
         version_id = create_version(db, str(form.get("number", "")), "main", None)
-        flash(request, "Hlavní verze byla založena se všemi aktivními scénáři.")
+        flash(request, "Hlavní verze je založená se všemi aktivními scénáři.")
         return RedirectResponse(f"/admin/versions/{version_id}", status_code=303)
     except BusinessError as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
         return RedirectResponse("/admin/versions", status_code=303)
 
 
@@ -309,10 +320,10 @@ async def version_incremental_create(
             int(form.get("parent_version_id", "0")),
             _int_list(form.getlist("scenario_ids")),
         )
-        flash(request, "Přírůstková verze byla založena s upraveným rozsahem.")
+        flash(request, "Přírůstková verze je založená s vybranými scénáři.")
         return RedirectResponse(f"/admin/versions/{version_id}", status_code=303)
     except (BusinessError, ValueError) as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
         return RedirectResponse("/admin/versions/incremental", status_code=303)
 
 
@@ -369,11 +380,11 @@ async def version_scope_add(
     parent = get_version(db, version["parent_version_id"]) if version and version["parent_version_id"] else None
     try:
         if not version or version["status"] != "open" or (parent and parent["status"] != "open"):
-            raise BusinessError("Do uzamčené verze nelze přidávat scénáře.")
+            raise BusinessError("Verze je uzamčená, scénáře do ní přidat nelze.")
         create_scope(db, version_id, int(form.get("scenario_id", "0")))
-        flash(request, "Scénář byl přidán do rozsahu verze.")
+        flash(request, "Scénář je přidaný do verze.")
     except (BusinessError, ValueError) as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse(f"/admin/versions/{version_id}", status_code=303)
 
 
@@ -393,9 +404,9 @@ async def version_status(
             str(form.get("approver_name", "")),
             str(form.get("approval_date", "")),
         )
-        flash(request, "Stav verze byl změněn. Nasazená verze je uzamčená.")
+        flash(request, STATUS_CHANGED[str(form["status"])])
     except BusinessError as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse(f"/admin/versions/{version_id}", status_code=303)
 
 
@@ -407,9 +418,9 @@ def scope_remove(
     version_id = state["scope"]["version_id"]
     try:
         remove_scope(db, scope_id)
-        flash(request, "Neprovedený scénář byl odebrán z rozsahu verze.")
+        flash(request, "Scénář je odebraný z verze.")
     except BusinessError as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse(f"/admin/versions/{version_id}", status_code=303)
 
 
@@ -419,9 +430,9 @@ def scope_double(
 ):
     try:
         activate_double_control(db, scope_id)
-        flash(request, "Dvojí slepá kontrola byla aktivována.")
+        flash(request, "Dvojí slepá kontrola je zapnutá.")
     except BusinessError as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse(f"/scopes/{scope_id}", status_code=303)
 
 
@@ -432,9 +443,9 @@ async def scope_delegate(
     form = await request.form()
     try:
         delegate_tester(db, scope_id, str(form.get("slot", "")), int(form.get("user_id", "0")))
-        flash(request, "Tester byl ad hoc delegován.")
+        flash(request, "Test je předaný vybranému testerovi.")
     except (BusinessError, ValueError) as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse(f"/scopes/{scope_id}", status_code=303)
 
 
@@ -447,7 +458,7 @@ async def scope_blocker(
         raw = str(form.get("value", "inherit"))
         value = None if raw == "inherit" else int(raw)
         set_blocker_override(db, scope_id, user, value)
-        flash(request, "Klasifikace blokru byla aktualizována a zaznamenána.")
+        flash(request, "Označení blokru je uložené. Změna je v historii.")
     except (BusinessError, ValueError) as error:
-        flash(request, str(error), "error")
+        flash(request, error_text(error), "error")
     return RedirectResponse(f"/scopes/{scope_id}", status_code=303)

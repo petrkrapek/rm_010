@@ -1,6 +1,12 @@
-{% extends 'base.html' %}
+{% extends 'admin/base.html' %}
 {% block title %}Správa{% endblock %}
-{% block content %}{% include 'admin/nav.html' %}<h1>Správa Release Manageru</h1>
-<div class="grid cards"><a class="card metric" href="/admin/users"><strong>{{ counts.users }}</strong><span>uživatelských účtů</span></a><a class="card metric" href="/admin/groups"><strong>{{ counts.groups }}</strong><span>aktivních skupin</span></a><a class="card metric" href="/admin/scenarios"><strong>{{ counts.scenarios }}</strong><span>aktivních scénářů</span></a><a class="card metric" href="/admin/versions"><strong>{{ counts.versions }}</strong><span>otevřených verzí</span></a></div>
-<section class="card"><h2>Proces</h2><ol><li>Založte uživatele a matici hlavních testerů a zástupů.</li><li>Vytvořte skupiny a scénáře, potom hlavní verzi.</li><li>U blokrů založte přírůstkovou verzi s předvyplněným rozsahem.</li><li>Exportujte PDF a po ústním schválení zapište schvalovatele a označte verzi za nasazenou.</li></ol></section>
+{% block content %}
+<h1>Od účtů k nasazení</h1><p class="lead">Kroky na sebe navazují. První tři připravíte jednou, verze zakládáte opakovaně.</p>
+<ol class="steps">
+  <li><div><h2><a href="/admin/users">Uživatelé</a></h2><p>Založte účty testerům a dohledu.</p></div><span>{{ counted(counts.users, 'účet', 'účty', 'účtů') }}</span></li>
+  <li><div><h2><a href="/admin/groups">Skupiny</a></h2><p>Určete hlavního testera a zástupce pro každou oblast.</p></div><span>{{ counted(counts.groups, 'aktivní skupina', 'aktivní skupiny', 'aktivních skupin') }}</span></li>
+  <li><div><h2><a href="/admin/scenarios">Scénáře</a></h2><p>Popište, co se testuje a jak poznat úspěch.</p></div><span>{{ counted(counts.scenarios, 'aktivní scénář', 'aktivní scénáře', 'aktivních scénářů') }}</span></li>
+  <li><div><h2><a href="/admin/versions">Verze</a></h2><p>Založte hlavní verzi. Blokry přetestujte v přírůstkové.</p></div><span>{{ counted(counts.versions, 'otevřená verze', 'otevřené verze', 'otevřených verzí') }}</span></li>
+  <li><div><h2><a href="/reports">PDF reporty</a></h2><p>Stáhněte podklad pro rozhodnutí. Po ústním schválení označte verzi jako nasazenou.</p></div></li>
+</ol>
 {% endblock %}

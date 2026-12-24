@@ -1,8 +1,10 @@
 {% extends 'base.html' %}
 {% block title %}PDF reporty{% endblock %}
 {% block content %}
-<h1>PDF reporty</h1><p>Report vždy shrnuje hlavní verzi a všechny její přírůstkové verze. Exportované PDF soubory aplikace neukládá.</p>
-<section class="card"><div class="table-wrap"><table><thead><tr><th>Hlavní verze</th><th>Stav</th><th>Založena</th><th>Schválení</th><th></th></tr></thead><tbody>
-{% for version in versions %}<tr><td>{{ version.number }}</td><td>{{ VERSION_STATUS_LABELS[version.status] }}</td><td>{{ version.created_at|datetime }}</td><td>{% if version.status == 'deployed' %}{{ version.approver_name }} · {{ version.approval_date|date }}{% else %}—{% endif %}</td><td><a class="button small" href="/versions/{{ version.id }}/report.pdf">Stáhnout PDF</a></td></tr>{% else %}<tr><td colspan="5">Žádné hlavní verze.</td></tr>{% endfor %}
-</tbody></table></div></section>
+<h1>PDF reporty</h1><p class="lead">Report shrnuje hlavní verzi a všechny její přírůstkové verze podle stavu v okamžiku stažení. Aplikace ho neukládá.</p>
+{% if versions %}
+<div class="table-wrap"><table><thead><tr><th scope="col">Verze</th><th scope="col">Stav</th><th scope="col">Založena</th><th scope="col">Schválení</th><th scope="col"><span class="visually-hidden">Akce</span></th></tr></thead><tbody>
+{% for version in versions %}<tr><th scope="row">{{ ui.lot(version.number, 'm') }}</th><td>{{ ui.version_state(version.status) }}</td><td>{{ version.created_at|datetime }}</td><td>{% if version.status == 'deployed' %}{{ version.approver_name }}, {{ version.approval_date|date }}{% else %}Zatím ne{% endif %}</td><td class="cell-action"><a class="button button-secondary button-small" href="/versions/{{ version.id }}/report.pdf">Stáhnout PDF report<span class="visually-hidden"> verze {{ version.number }}</span></a></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p>Zatím není žádná hlavní verze. Report půjde stáhnout, jakmile ji administrátor založí.</p>{% endif %}
 {% endblock %}

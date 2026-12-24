@@ -1,0 +1,63 @@
+{# Komponenty designového systému. Popis a pravidla použití: docs/design-system.md #}
+
+{% macro csrf(token) %}<input type="hidden" name="csrf_token" value="{{ token }}">{% endmacro %}
+
+{# Číslo verze jako razítko šarže. size: s | m | l | xl. decorative: číslo už zazní v nadpisu. #}
+{% macro lot(number, size='s', decorative=False) %}<span class="lot lot-{{ size }}" {{ 'aria-hidden=true' if decorative }}>{{ number }}</span>{% endmacro %}
+
+{# Stav testu. Jediné místo v rozhraní, které smí používat stavové barvy. #}
+{% macro test_state(status, blocker=False, late=False) %}<span class="state state-{{ status }}{{ ' is-blocker' if blocker }}{{ ' is-late' if late }}">{{ RESULT_LABELS[status] }}{{ ', blokr' if blocker }}{{ ', po termínu' if late }}</span>{% endmacro %}
+
+{% macro version_state(status) %}<span class="version-state version-{{ status }}">{{ VERSION_STATUS_LABELS[status] }}</span>{% endmacro %}
+
+{% macro notice(tone='info') %}<div class="notice notice-{{ tone }}">{{ caller() }}</div>{% endmacro %}
+
+{# Potvrzení nevratné akce. Funguje bez JavaScriptu přes atribut popover. #}
+{% macro confirm(id, token, trigger, title, body, action, submit, keep, fields={}, trigger_class='button button-quiet') %}
+<button type="button" class="{{ trigger_class }}" popovertarget="{{ id }}">{{ trigger }}</button>
+<div id="{{ id }}" class="dialog" popover role="dialog" aria-labelledby="{{ id }}-title">
+  <h2 id="{{ id }}-title">{{ title }}</h2>
+  <p>{{ body }}</p>
+  <form method="post" action="{{ action }}" class="button-row">
+    {{ csrf(token) }}
+    {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <button type="submit" class="button button-danger">{{ submit }}</button>
+    <button type="button" class="button button-secondary" popovertarget="{{ id }}" popovertargetaction="hide" autofocus>{{ keep }}</button>
+  </form>
+</div>
+{% endmacro %}
+
+{# Pole výsledku testu: společná pro potvrzení i pozdější změnu. #}
+{% macro result_fields(max_size, item=None) %}
+<fieldset class="choices">
+  <legend>Jak test dopadl?</legend>
+  {% for value, hint in [('success', 'Výsledek odpovídá očekávání.'), ('failed', 'Výsledek se od očekávání liší.'), ('untestable', 'Test nešlo provést, například chybí data.')] %}
+  <label class="choice choice-{{ value }}"><input type="radio" name="result" value="{{ value }}" required {{ 'checked' if item and item.result == value }}><span><strong>{{ RESULT_LABELS[value] }}</strong><small>{{ hint }}</small></span></label>
+  {% endfor %}
+</fieldset>
+<div class="when-failed stack">
+  <label>Odkaz na požadavek v helpdesku<input type="url" name="helpdesk_url" value="{{ item.helpdesk_url if item }}" maxlength="2000"><small>Povinný. Vložte celou adresu včetně https://.</small></label>
+  <label class="check"><input type="checkbox" name="is_blocker" value="1" {{ 'checked' if item and item.is_blocker }}><span>Je to blokr<small>S touto chybou se verze nesmí nasadit.</small></span></label>
+</div>
+<label>Poznámka<textarea name="note" rows="4" maxlength="10000">{{ item.note if item }}</textarea><small>Nepovinná. U neúspěšného testu pomůže, co jste viděli a v jakém kroku.</small></label>
+<label>{{ 'Další snímky obrazovky' if item else 'Snímky obrazovky' }}<input type="file" name="attachments" multiple accept="image/png,image/jpeg,image/webp,image/gif"><small>Nepovinné. Nejvýše 5 obrázků, každý do {{ max_size|filesize }}.</small></label>
+{% endmacro %}
+
+{% macro scenario_fields(groups) %}
+<label>Skupina<select name="group_id" required>{% for group in groups %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}</select></label>
+<label>Název<input name="name" maxlength="200" required><small>Co se testuje, například „Vystavení eReceptu“.</small></label>
+<label>Popis<textarea name="description" rows="2"></textarea><small>Nepovinný.</small></label>
+<label>Kroky<textarea name="steps" rows="6" required></textarea><small>Každý krok na nový řádek.</small></label>
+<label>Očekávaný výsledek<textarea name="expected_result" rows="3" required></textarea><small>Podle čeho tester pozná, že test uspěl.</small></label>
+{% endmacro %}
+
+{% macro group_fields(testers, group=None) %}
+<label>Název skupiny<input name="name" value="{{ group.name if group }}" required></label>
+<label>Hlavní tester<select name="main_tester_id" required>{% for tester in testers %}<option value="{{ tester.id }}" {{ 'selected' if group and tester.id == group.main_tester_id }}>{{ tester.display_name }} ({{ tester.username }})</option>{% endfor %}</select></label>
+<fieldset><legend>Zástupci</legend><div class="check-grid">{% for tester in testers %}<label class="check"><input type="checkbox" name="deputy_ids" value="{{ tester.id }}" {{ 'checked' if group and tester.id in group.deputy_ids }}><span>{{ tester.display_name }}</span></label>{% endfor %}</div></fieldset>
+<label class="check"><input type="checkbox" name="double_control" value="1" {{ 'checked' if group and group.double_control }}><span>Dvojí slepá kontrola<small>Každý scénář otestuje hlavní tester i zástupce. Výsledky si navzájem uvidí, až je potvrdí oba.</small></span></label>
+{% endmacro %}
+
+{% macro role_fields(selected=()) %}
+<fieldset><legend>Role</legend><div class="check-grid">{% for role, hint in [('admin', 'Spravuje účty, scénáře a verze.'), ('tester', 'Provádí testy ve svých skupinách.'), ('viewer', 'Vidí přehled a stahuje PDF reporty.')] %}<label class="check"><input type="checkbox" name="roles" value="{{ role }}" {{ 'checked' if role in selected }}><span>{{ ROLE_LABELS[role] }}<small>{{ hint }}</small></span></label>{% endfor %}</div></fieldset>
+{% endmacro %}

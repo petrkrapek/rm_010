@@ -16,6 +16,12 @@ from .db import iso_now
 from .services import RESULT_LABELS, SLOT_LABELS, VERSION_STATUS_LABELS, get_family, list_scope_states
 from .templating import format_date, format_datetime
 
+# Stejné hodnoty jako tokeny --ink, --muted, --line a --paper v app/static/app.css.
+INK = colors.HexColor("#14262b")
+MUTED = colors.HexColor("#4b5e65")
+LINE = colors.HexColor("#c6d1d3")
+PAPER = colors.HexColor("#edf1f1")
+
 
 def _fonts() -> tuple[str, str]:
     font_directory = Path(__file__).with_name("fonts")
@@ -40,7 +46,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
         fontSize=20,
         leading=25,
         alignment=TA_LEFT,
-        textColor=colors.HexColor("#102a56"),
+        textColor=INK,
     )
     heading = ParagraphStyle(
         "RMHeading",
@@ -48,7 +54,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
         fontName=bold,
         fontSize=14,
         leading=18,
-        textColor=colors.HexColor("#102a56"),
+        textColor=INK,
         spaceBefore=8,
         spaceAfter=8,
     )
@@ -58,7 +64,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
         fontName=bold,
         fontSize=10,
         leading=13,
-        textColor=colors.HexColor("#175cd3"),
+        textColor=INK,
         spaceBefore=8,
         spaceAfter=4,
     )
@@ -79,9 +85,9 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
         result.setStyle(
             TableStyle(
                 [
-                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf0f8")),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#102a56")),
-                    ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
+                    ("BACKGROUND", (0, 0), (-1, 0), PAPER),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), INK),
+                    ("GRID", (0, 0), (-1, -1), 0.35, LINE),
                     ("VALIGN", (0, 0), (-1, -1), "TOP"),
                     ("LEFTPADDING", (0, 0), (-1, -1), 4),
                     ("RIGHTPADDING", (0, 0), (-1, -1), 4),
@@ -133,7 +139,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
                     state["scope"]["group_name"],
                     state["scope"]["scenario_name"]
                     + (" (archivovaný)" if state["scope"]["scenario_archived_at"] else ""),
-                    state["status_label"] + (" · PO TERMÍNU" if state["overdue"] else ""),
+                    state["status_label"] + (", po termínu" if state["overdue"] else ""),
                 ]
             )
     story.append(table(scope_rows, [16 * mm, 25 * mm, 35 * mm, 65 * mm, 32 * mm]))
@@ -150,7 +156,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
             story.append(text(f"Očekávaný výsledek: {scope['expected_result']}", small))
             story.append(
                 text(
-                    f"Stav: {state['status_label']} · Blokr: {'ano' if state['completed'] and state['blocker'] else 'ne / neurčeno'} · termín: {format_datetime(scope['deadline'])}"
+                    f"Stav: {state['status_label']} · Blokr: {'ano' if state['completed'] and state['blocker'] else 'ne' if state['completed'] else 'zatím neurčeno'} · termín: {format_datetime(scope['deadline'])}"
                 )
             )
             if scope["double_control"] and not state["both"]:
@@ -198,7 +204,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
                     )
                 )
     story.extend([PageBreak(), text("3. Neprovedené testy", heading)])
-    pending_rows: list[list[object]] = [["Verze", "Skupina", "Scénář", "Termín", "Zvýraznění"]]
+    pending_rows: list[list[object]] = [["Verze", "Skupina", "Scénář", "Termín", "Po termínu"]]
     for item in version_data:
         for state in item["states"]:
             if state["status"] == "pending":
@@ -208,7 +214,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
                         state["scope"]["group_name"],
                         state["scope"]["scenario_name"],
                         format_datetime(state["scope"]["deadline"]),
-                        "PO TERMÍNU" if state["overdue"] else "—",
+                        "ano" if state["overdue"] else "ne",
                     ]
                 )
     story.append(
@@ -233,7 +239,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
                     by_slot = {assignment["slot"]: assignment for assignment in state["assignments"]}
                     story.append(
                         text(
-                            f"Nerozhodnuto: hlavní tester {RESULT_LABELS[by_slot['primary']['result']]}, zástup {RESULT_LABELS[by_slot['secondary']['result']]}."
+                            f"Nerozhodnuto: hlavní tester {RESULT_LABELS[by_slot['primary']['result']]}, zástupce {RESULT_LABELS[by_slot['secondary']['result']]}."
                         )
                     )
                 for resolution in state["resolutions"]:
@@ -292,7 +298,7 @@ def build_report(db: sqlite3.Connection, main_version_id: int) -> bytes:
     def footer(canvas, doc) -> None:
         canvas.saveState()
         canvas.setFont(regular, 7)
-        canvas.setFillColor(colors.HexColor("#5d6b82"))
+        canvas.setFillColor(MUTED)
         canvas.drawString(16 * mm, 9 * mm, f"Release Manager · NIS Chameleon · hlavní verze {main['number']}")
         canvas.drawRightString(A4[0] - 16 * mm, 9 * mm, f"Strana {doc.page}")
         canvas.restoreState()

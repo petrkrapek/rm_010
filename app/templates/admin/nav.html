@@ -1,1 +1,2 @@
-<nav class="subnav" aria-label="Správa"><a href="/admin">Přehled</a><a href="/admin/users">Uživatelé</a><a href="/admin/groups">Skupiny a matice</a><a href="/admin/scenarios">Scénáře</a><a href="/admin/versions">Verze</a><a href="/reports">PDF reporty</a></nav>
+{% set path = request.url.path %}
+<nav class="subnav" aria-label="Správa"><div class="subnav-inner">{% for href, label in [('/admin', 'Postup'), ('/admin/users', 'Uživatelé'), ('/admin/groups', 'Skupiny'), ('/admin/scenarios', 'Scénáře'), ('/admin/versions', 'Verze')] %}<a href="{{ href }}" {{ 'aria-current=page' if path == href or (href != '/admin' and path.startswith(href)) }}>{{ label }}</a>{% endfor %}</div></nav>
